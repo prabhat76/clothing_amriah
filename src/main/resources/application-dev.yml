@@ -39,3 +39,11 @@ cloudinary:
   cloud-name: ${CLOUDINARY_CLOUD_NAME:}
   api-key: ${CLOUDINARY_API_KEY:}
   api-secret: ${CLOUDINARY_API_SECRET:}
+
+app:
+  payment:
+    paypal:
+      client-id: ${PAYPAL_CLIENT_ID:AUg0GYya2mJSxzGjFwBCWIWy7RDxIk1ekrQzsMq3wLTuVCHY-yfnhb3b9sh7J3VQ0UheqkckEf}
+      client-secret: ${PAYPAL_CLIENT_SECRET:EHFNtOt2c10Low1EYNnaz-b1UTEjUWahHsHKo70rsEWy7fj6wGmIvd4hzK_gc9foQ4QpcENCjcEMvDWR}
+      mode: ${PAYPAL_MODE:sandbox}
+      webhook-id: ${PAYPAL_WEBHOOK_ID:}
