@@ -56,8 +56,8 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
     @Query("""
         SELECT p FROM Product p
         WHERE p.active = true
-          AND (:q IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :q, '%'))
-                          OR LOWER(p.shortDescription) LIKE LOWER(CONCAT('%', :q, '%')))
+          AND (:q IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%'))
+                          OR LOWER(p.shortDescription) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')))
           AND (:categoryId IS NULL OR p.category.id = :categoryId)
           AND (:brandId IS NULL OR p.brand.id = :brandId)
           AND (:minPrice IS NULL OR p.price >= :minPrice)
