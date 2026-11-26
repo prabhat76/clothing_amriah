@@ -33,7 +33,7 @@ public class RecommendationService {
     private final InMemoryVectorStore vectorStore;
 
     public List<ProductSummaryResponse> similarProducts(UUID productId, int limit) {
-        Product p = productRepository.findById(productId)
+        Product p = productRepository.findByIdWithRelations(productId)
                 .orElseThrow(() -> new ResourceNotFoundException("Product","id",productId));
         String tag = p.getTags().stream().findFirst().orElse(p.getCategory().getName());
         return productRepository.search(null,
@@ -59,8 +59,8 @@ public class RecommendationService {
                 .getContent().stream().map(w -> w.getProduct().getId()).collect(Collectors.toSet());
 
         Set<String> tags = new HashSet<>();
-        purchased.forEach(id -> productRepository.findById(id).ifPresent(pr -> tags.addAll(pr.getTags())));
-        wishlisted.forEach(id -> productRepository.findById(id).ifPresent(pr -> tags.addAll(pr.getTags())));
+        purchased.forEach(id -> productRepository.findByIdWithRelations(id).ifPresent(pr -> tags.addAll(pr.getTags())));
+        wishlisted.forEach(id -> productRepository.findByIdWithRelations(id).ifPresent(pr -> tags.addAll(pr.getTags())));
 
         if (tags.isEmpty()) return trending(limit);
 
@@ -115,7 +115,7 @@ public class RecommendationService {
             for (var m : matches) {
                 try {
                     UUID id = UUID.fromString(m.id());
-                    Product p = productRepository.findById(id).orElse(null);
+                    Product p = productRepository.findByIdWithRelations(id).orElse(null);
                     if (p != null && p.isActive()) out.add(productMapper.toSummary(p));
                 } catch (Exception ignored) {}
             }
