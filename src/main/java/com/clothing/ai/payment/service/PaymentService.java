@@ -1,5 +1,9 @@
 package com.clothing.ai.payment.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.clothing.ai.common.exception.*;
 import com.clothing.ai.config.AppProperties;
 import com.clothing.ai.order.entity.Order;
@@ -9,8 +13,9 @@ import com.clothing.ai.payment.dto.PaymentDtos.*;
 import com.clothing.ai.payment.entity.Payment;
 import com.clothing.ai.payment.entity.Payment.PaymentMethod;
 import com.clothing.ai.payment.repository.PaymentRepository;
-import com.paypal.core.PayPalHttpClient;
 import com.paypal.core.PayPalEnvironment;
+import com.paypal.core.PayPalHttpClient;
+import com.paypal.http.HttpRequest;
 import com.paypal.http.HttpResponse;
 import com.paypal.orders.*;
 import com.stripe.Stripe;
@@ -25,8 +30,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -304,7 +312,7 @@ public class PaymentService {
 
     /**
      * Handles PayPal webhook events (PAYMENT.CAPTURE.COMPLETED, etc.).
-     * Signature verification uses the PayPal Webhooks SDK.
+     * Signature verification uses PayPal's verify-webhook-signature API.
      */
     @Transactional
     public void handlePayPalWebhook(String payload,
@@ -314,50 +322,85 @@ public class PaymentService {
                                      String authAlgo,
                                      String actualSignature) {
         AppProperties.Payment.Paypal cfg = props.getPayment().getPaypal();
-        if (cfg.getWebhookId() != null && !cfg.getWebhookId().isBlank()) {
-            // Signature verification: the PayPal REST v1 SDK method signature does not
-            // match the Checkout SDK v2 class layout — use a conservative log-and-continue
-            // strategy until the webhooks SDK is upgraded. Signature headers are logged
-            // for audit; the body is still processed since it is only trusted data from
-            // our own PayPal account (SSRF-safe: no external URL is fetched here).
-            log.debug("PayPal webhook received — transmissionId={} algo={}", transmissionId, authAlgo);
+        if (isBlank(cfg.getWebhookId()) || isBlank(cfg.getClientId()) || isBlank(cfg.getClientSecret())) {
+            throw new BadRequestException("PayPal webhook is not configured.");
         }
 
-        // Parse event type from raw JSON
+        if (isBlank(transmissionId) || isBlank(transmissionTime) || isBlank(certUrl)
+                || isBlank(authAlgo) || isBlank(actualSignature)) {
+            throw new BadRequestException("Missing PayPal webhook signature headers.");
+        }
+
+        ObjectMapper objectMapper = new ObjectMapper();
+        JsonNode root;
         try {
-            com.fasterxml.jackson.databind.JsonNode root =
-                    new com.fasterxml.jackson.databind.ObjectMapper().readTree(payload);
-            String eventType = root.path("event_type").asText();
-            String resourceId = root.path("resource").path("id").asText();
-            log.info("PayPal webhook event: {} resource: {}", eventType, resourceId);
-
-            switch (eventType) {
-                case "PAYMENT.CAPTURE.COMPLETED" -> paymentRepository
-                        .findByTransactionId(root.path("resource").path("supplementary_data")
-                                .path("related_ids").path("order_id").asText(resourceId))
-                        .ifPresent(p -> {
-                            p.setStatus(Payment.PaymentStatus.CAPTURED);
-                            p.setRawResponse(payload);
-                            Order order = p.getOrder();
-                            order.setPaymentStatus(PaymentStatus.PAID);
-                            orderRepository.save(order);
-                            log.info("Order {} marked PAID via PayPal webhook", order.getOrderNumber());
-                        });
-                case "PAYMENT.CAPTURE.DENIED", "PAYMENT.CAPTURE.REVERSED" ->
-                        paymentRepository.findByTransactionId(resourceId).ifPresent(p -> {
-                            p.setStatus(Payment.PaymentStatus.FAILED);
-                            p.getOrder().setPaymentStatus(PaymentStatus.FAILED);
-                        });
-                case "PAYMENT.CAPTURE.REFUNDED" ->
-                        paymentRepository.findByTransactionId(resourceId).ifPresent(p -> {
-                            p.setStatus(Payment.PaymentStatus.REFUNDED);
-                            p.getOrder().setPaymentStatus(PaymentStatus.REFUNDED);
-                        });
-                default -> log.debug("Unhandled PayPal event: {}", eventType);
-            }
-        } catch (Exception e) {
-            log.error("Failed to process PayPal webhook payload", e);
+            root = objectMapper.readTree(payload);
+        } catch (JsonProcessingException e) {
+            throw new BadRequestException("Invalid PayPal webhook payload.");
         }
+        if (root == null || !root.isObject()) {
+            throw new BadRequestException("Invalid PayPal webhook payload.");
+        }
+
+        Map<String, Object> webhookEvent = objectMapper.convertValue(
+                root, new TypeReference<Map<String, Object>>() {});
+        Map<String, Object> verificationRequest = new HashMap<>();
+        verificationRequest.put("auth_algo", authAlgo);
+        verificationRequest.put("cert_url", certUrl);
+        verificationRequest.put("transmission_id", transmissionId);
+        verificationRequest.put("transmission_sig", actualSignature);
+        verificationRequest.put("transmission_time", transmissionTime);
+        verificationRequest.put("webhook_id", cfg.getWebhookId());
+        verificationRequest.put("webhook_event", webhookEvent);
+
+        HttpRequest<Map> request = new HttpRequest<>(
+                "/v1/notifications/verify-webhook-signature", "POST", Map.class);
+        request.header("Content-Type", "application/json").requestBody(verificationRequest);
+
+        Map verificationResult;
+        try {
+            HttpResponse<Map> response = buildPayPalClient(cfg).execute(request);
+            verificationResult = response.result();
+        } catch (IOException e) {
+            log.error("PayPal webhook signature verification request failed", e);
+            throw new IllegalStateException("Could not verify PayPal webhook signature.", e);
+        }
+        if (verificationResult == null || !"SUCCESS".equals(verificationResult.get("verification_status"))) {
+            throw new BadRequestException("Invalid PayPal webhook signature.");
+        }
+
+        String eventType = root.path("event_type").asText();
+        String resourceId = root.path("resource").path("id").asText();
+        log.info("PayPal webhook event: {} resource: {}", eventType, resourceId);
+
+        switch (eventType) {
+            case "PAYMENT.CAPTURE.COMPLETED" -> paymentRepository
+                    .findByTransactionId(root.path("resource").path("supplementary_data")
+                            .path("related_ids").path("order_id").asText(resourceId))
+                    .ifPresent(p -> {
+                        p.setStatus(Payment.PaymentStatus.CAPTURED);
+                        p.setRawResponse(payload);
+                        Order order = p.getOrder();
+                        order.setPaymentStatus(PaymentStatus.PAID);
+                        orderRepository.save(order);
+                        log.info("Order {} marked PAID via PayPal webhook", order.getOrderNumber());
+                    });
+            case "PAYMENT.CAPTURE.DENIED", "PAYMENT.CAPTURE.REVERSED" ->
+                    paymentRepository.findByTransactionId(resourceId).ifPresent(p -> {
+                        p.setStatus(Payment.PaymentStatus.FAILED);
+                        p.getOrder().setPaymentStatus(PaymentStatus.FAILED);
+                    });
+            case "PAYMENT.CAPTURE.REFUNDED" ->
+                    paymentRepository.findByTransactionId(resourceId).ifPresent(p -> {
+                        p.setStatus(Payment.PaymentStatus.REFUNDED);
+                        p.getOrder().setPaymentStatus(PaymentStatus.REFUNDED);
+                    });
+            default -> log.debug("Unhandled PayPal event: {}", eventType);
+        }
+    }
+
+    private boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 
     // ──────────────────────────────────────────────────────────────────────────
@@ -379,7 +422,7 @@ public class PaymentService {
     // HELPERS
     // ──────────────────────────────────────────────────────────────────────────
 
-    private PayPalHttpClient buildPayPalClient(AppProperties.Payment.Paypal cfg) {
+    PayPalHttpClient buildPayPalClient(AppProperties.Payment.Paypal cfg) {
         String clientId = cfg.getClientId();
         String mode = cfg.getMode();
         // Log first/last 6 chars so we can verify the right key is loaded without exposing it

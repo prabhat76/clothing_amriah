@@ -72,5 +72,9 @@ Swagger UI: http://localhost:8080/api/swagger-ui.html
 
 All configuration via environment variables or `application-{profile}.yml`. See `application.yml` for the full list.
 
+For PayPal sandbox payments, set `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, and `PAYPAL_WEBHOOK_ID` in the backend process environment, and set `PAYPAL_MODE=sandbox`. Do not put PayPal credentials in source files or commit them.
+
+The production profile also defaults to PayPal sandbox mode. Use sandbox credentials with it; switch `PAYPAL_MODE` to `live` only when deploying live PayPal credentials.
+
 ## License
 MIT

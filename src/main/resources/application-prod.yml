@@ -47,7 +47,7 @@ app:
     paypal:
       client-id: ${PAYPAL_CLIENT_ID:}
       client-secret: ${PAYPAL_CLIENT_SECRET:}
-      mode: ${PAYPAL_MODE:live}
+      mode: ${PAYPAL_MODE:sandbox}
       webhook-id: ${PAYPAL_WEBHOOK_ID:}
     stripe:
       secret-key: ${STRIPE_SECRET_KEY:}
