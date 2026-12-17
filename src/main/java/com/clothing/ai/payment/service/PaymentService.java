@@ -97,6 +97,15 @@ public class PaymentService {
     // PAYPAL
     // ──────────────────────────────────────────────────────────────────────────
 
+    public PayPalConfigResponse getPayPalConfig() {
+        AppProperties.Payment.Paypal cfg = props.getPayment().getPaypal();
+        if (cfg.getClientId() == null || cfg.getClientId().isBlank()
+                || cfg.getClientSecret() == null || cfg.getClientSecret().isBlank()) {
+            throw new BadRequestException("PayPal is not configured on this server.");
+        }
+        return new PayPalConfigResponse(cfg.getClientId());
+    }
+
     /**
      * Creates a PayPal Order and returns its PayPal-issued ID.
      * The React/mobile client passes this ID to the PayPal JS SDK to open the
@@ -106,7 +115,8 @@ public class PaymentService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public String createPayPalOrder(Order order, PaymentMethod pm) {
         AppProperties.Payment.Paypal cfg = props.getPayment().getPaypal();
-        if (cfg.getClientId() == null || cfg.getClientId().isBlank()) {
+        if (cfg.getClientId() == null || cfg.getClientId().isBlank()
+                || cfg.getClientSecret() == null || cfg.getClientSecret().isBlank()) {
             throw new BadRequestException("PayPal is not configured on this server. Please use a different payment method.");
         }
 
@@ -177,9 +187,12 @@ public class PaymentService {
      * Captures the funds and marks the order PAID.
      */
     @Transactional
-    public PaymentCaptureResponse capturePayPalOrder(String paypalOrderId) {
+    public PaymentCaptureResponse capturePayPalOrder(String paypalOrderId, UUID userId) {
         Payment payment = paymentRepository.findByTransactionId(paypalOrderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment", "paypalOrderId", paypalOrderId));
+        if (!payment.getOrder().getUser().getId().equals(userId)) {
+            throw new ForbiddenException("This PayPal order does not belong to the current user.");
+        }
 
         AppProperties.Payment.Paypal cfg = props.getPayment().getPaypal();
 

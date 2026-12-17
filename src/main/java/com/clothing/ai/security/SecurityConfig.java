@@ -65,6 +65,7 @@ public class SecurityConfig {
                                  "/uploads/**",
                                  "/payments/stripe/webhook",
                                  "/payments/paypal/webhook").permitAll()
+                .requestMatchers(HttpMethod.GET, "/payments/paypal/config").permitAll()
                 .requestMatchers(HttpMethod.GET, "/products/**", "/categories/**", "/reviews/**",
                                                        "/brands/**",
                                                        "/ai/recommendations/**", "/ai/trending",

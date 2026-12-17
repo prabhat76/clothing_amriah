@@ -54,6 +54,9 @@ public class PaymentDtos {
             @Schema(description = "Currency")
             String currency) {}
 
+    @Schema(description = "Public PayPal JavaScript SDK configuration")
+    public record PayPalConfigResponse(String clientId) {}
+
     @Schema(description = "Raw Stripe webhook event — Stripe sends this automatically")
     public record StripeWebhookRequest(String id, String type, Map<String, Object> data) {}
 }

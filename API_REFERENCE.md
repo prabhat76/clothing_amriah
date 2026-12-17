@@ -862,6 +862,19 @@ Cancels the order and restores stock.
 }
 ```
 
+### `GET /payments/paypal/config` (public)
+
+Returns the PayPal client ID used to initialize the JavaScript SDK. The client ID is public; the client secret is never returned.
+
+```json
+{
+  "success": true,
+  "message": "Success",
+  "data": { "clientId": "PayPal client ID" },
+  "timestamp": "2026-11-26T00:00:00Z"
+}
+```
+
 ### `POST /payments/paypal/capture/{paypalOrderId}`
 
 Call this after `onApprove` fires in the PayPal JS SDK.

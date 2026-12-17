@@ -3,6 +3,7 @@ package com.clothing.ai.payment.controller;
 import com.clothing.ai.common.response.ApiResponse;
 import com.clothing.ai.payment.dto.PaymentDtos.*;
 import com.clothing.ai.payment.service.PaymentService;
+import com.clothing.ai.security.SecurityUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -63,6 +64,13 @@ public class PaymentController {
     // PAYPAL — capture after buyer approval
     // ──────────────────────────────────────────────────────────────────────────
 
+    @Operation(summary = "Get the public PayPal SDK client ID")
+    @SecurityRequirements
+    @GetMapping("/paypal/config")
+    public ApiResponse<PayPalConfigResponse> paypalConfig() {
+        return ApiResponse.success(paymentService.getPayPalConfig());
+    }
+
     @Operation(
             summary = "Capture an approved PayPal order",
             description = """
@@ -93,7 +101,8 @@ public class PaymentController {
     public ApiResponse<PaymentCaptureResponse> capturePayPal(
             @Parameter(description = "PayPal Order ID returned from create-intent")
             @PathVariable String paypalOrderId) {
-        return ApiResponse.success(paymentService.capturePayPalOrder(paypalOrderId));
+        return ApiResponse.success(paymentService.capturePayPalOrder(
+                paypalOrderId, SecurityUtils.currentUserId()));
     }
 
     // ──────────────────────────────────────────────────────────────────────────

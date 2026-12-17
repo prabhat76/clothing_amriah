@@ -62,6 +62,8 @@ public class OrderService {
             ProductVariant v = variantRepository.findById(i.variantId())
                     .orElseThrow(() -> new BadRequestException(
                             "Variant not found: " + i.variantId() + " — cart may contain stale items, please refresh"));
+            if (!v.isActive() || !v.getProduct().isActive())
+                throw new BadRequestException("A product variant in your cart is no longer available.");
             if (v.getStockQuantity() < i.quantity())
                 throw new BadRequestException("Insufficient stock for SKU " + v.getSku());
             variantMap.put(i.variantId(), v);

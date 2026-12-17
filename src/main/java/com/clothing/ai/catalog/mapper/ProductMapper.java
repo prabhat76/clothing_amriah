@@ -81,9 +81,13 @@ public class ProductMapper {
 
     public ProductDetailResponse toDetail(Product p) {
         List<ProductVariant> variants = variantsFor(p);
-        List<String> sizes = variants.stream()
+        List<ProductVariant> orderableVariants = variants.stream()
+                .filter(ProductVariant::isActive)
+                .filter(ProductVariant::inStock)
+                .toList();
+        List<String> sizes = orderableVariants.stream()
                 .map(ProductVariant::getSize).filter(Objects::nonNull).distinct().sorted().toList();
-        List<String> colors = variants.stream()
+        List<String> colors = orderableVariants.stream()
                 .map(ProductVariant::getColor).filter(Objects::nonNull).distinct().sorted().toList();
         return new ProductDetailResponse(
                 toSummary(p),

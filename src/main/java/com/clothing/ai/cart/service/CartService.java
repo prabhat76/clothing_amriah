@@ -52,8 +52,7 @@ public class CartService {
         });
         ProductVariant variant = variantRepository.findById(req.variantId())
                 .orElseThrow(() -> new ResourceNotFoundException("Variant","id",req.variantId()));
-        if (variant.getStockQuantity() < req.quantity())
-            throw new BadRequestException("Insufficient stock");
+        ensurePurchasable(variant, req.quantity());
 
         CartItem item = cartItemRepository.findByCartIdAndVariantId(cart.getId(), variant.getId())
                 .orElseGet(() -> CartItem.builder().cart(cart).variant(variant).quantity(0).build());
@@ -69,10 +68,19 @@ public class CartService {
         if (!item.getCart().getId().equals(cart.getId())) throw new ForbiddenException("Item not in your cart");
         if (req.quantity() <= 0) cartItemRepository.delete(item);
         else {
-            if (item.getVariant().getStockQuantity() < req.quantity()) throw new BadRequestException("Insufficient stock");
+            ensurePurchasable(item.getVariant(), req.quantity());
             item.setQuantity(req.quantity());
         }
         return toResponse(cart);
+    }
+
+    private void ensurePurchasable(ProductVariant variant, int quantity) {
+        if (!variant.isActive() || !variant.getProduct().isActive()) {
+            throw new BadRequestException("This product variant is no longer available.");
+        }
+        if (variant.getStockQuantity() < quantity) {
+            throw new BadRequestException("Insufficient stock");
+        }
     }
 
     @Transactional
