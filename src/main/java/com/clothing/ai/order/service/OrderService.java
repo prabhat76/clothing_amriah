@@ -92,7 +92,7 @@ public class OrderService {
 
         order = orderRepository.save(order);
 
-        // Payment runs in REQUIRES_NEW — its failure never marks this transaction rollback-only
+        // Keep payment persistence in this transaction so it can reference the pending order.
         String paymentToken = null;
         try {
             paymentToken = paymentService.createPaymentIntent(order, req.paymentMethod());
